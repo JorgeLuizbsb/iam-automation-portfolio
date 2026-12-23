@@ -1,0 +1,54 @@
+services:
+  guacd:
+    image: guacamole/guacd:latest
+    container_name: guacd
+    restart: unless-stopped
+    networks:
+      - guacamole-net
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: guacamole-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: guacamole_db
+      POSTGRES_USER: guacamole_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD} # Defina via arquivo .env (nunca commite o .env)
+    volumes:
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - guacamole-net
+
+  guacamole:
+    image: guacamole/guacamole:latest
+    container_name: guacamole-web
+    restart: unless-stopped
+    depends_on:
+      - guacd
+      - postgres
+    environment:
+      GUACD_HOSTNAME: guacd
+      POSTGRESQL_HOSTNAME: postgres
+      POSTGRESQL_DATABASE: guacamole_db
+      POSTGRESQL_USERNAME: guacamole_user
+      POSTGRESQL_PASSWORD: ${POSTGRES_PASSWORD}
+      # Integração SSO via OpenID Connect (Microsoft Entra ID / M365)
+      OPENID_AUTHORIZATION_ENDPOINT: https://login.microsoftonline.com/${AZURE_TENANT_ID}/oauth2/v2.0/authorize
+      OPENID_JWKS_ENDPOINT: https://login.microsoftonline.com/${AZURE_TENANT_ID}/discovery/v2.0/keys
+      OPENID_ISSUER: https://login.microsoftonline.com/${AZURE_TENANT_ID}/v2.0
+      OPENID_CLIENT_ID: ${AZURE_CLIENT_ID}
+      OPENID_REDIRECT_URI: https://bastion.exemplo.local/guacamole/
+      OPENID_USERNAME_CLAIM_TYPE: preferred_username
+      EXTENSION_PRIORITY: openid, postgresql
+    ports:
+      - "127.0.0.1:8080:8080" # Exposto apenas localmente para o proxy reverso Nginx
+    networks:
+      - guacamole-net
+
+networks:
+  guacamole-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
